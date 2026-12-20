@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Indian Mythology</title>
+  <meta name="description" content="Bharatiya aur Hindu pauranik gyan ka khula sangrah: Granth, Puran, Ved aur Articles, text ke saath image aur video.">
+  <link rel="stylesheet" href="style.css">
+  <!--STATIC_FLAG-->
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/" aria-label="Indian Mythology home">
+      <span class="brand-mark" aria-hidden="true">ॐ</span>
+      <span class="brand-name">Indian Mythology</span>
+    </a>
+    <form class="search" id="search-form" role="search">
+      <input id="search-input" type="search" placeholder="Granth, adhyay ya shabd khojein" aria-label="Khojein" minlength="2">
+      <button type="submit">Khojein</button>
+    </form>
+    <span id="owner-badge" class="owner-badge" hidden>Owner mode</span>
+  </header>
+
+  <div class="shell">
+    <nav class="side-nav" id="side-nav" aria-label="Sections"></nav>
+    <main id="app" tabindex="-1"></main>
+  </div>
+
+  <footer class="foot">Indian Mythology &middot; Khula aur open source gyan-kosh</footer>
+
+  <div id="modal-root"></div>
+  <button id="sel-btn" class="sel-btn" hidden>Is text ke liye Image/Video jodein</button>
+  <script>
+    if (location.protocol === 'file:') {
+      document.getElementById('app').innerHTML = window.STATIC_MODE
+        ? '<div class="panel"><h1>Web server se kholein</h1><p class="lede">Ye folder seedha double-click karke nahi khulta. GitHub Pages par daalein, ya terminal me <b>npx serve docs</b> chalakar dikhe hue link par kholein.</p></div>'
+        : '<div class="panel"><h1>Server chalana zaroori hai</h1><p class="lede">Folder me terminal kholein, <b>npm install</b> phir <b>npm start</b> chalayein, aur browser me <b>http://localhost:3000</b> kholein.</p></div>';
+    }
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
