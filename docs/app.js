@@ -23,6 +23,8 @@ const $ = (s, r = document) => r.querySelector(s);
 async function api(path, opts = {}) {
   if (STATIC) return staticApi(path);
   const init = { method: opts.method || 'GET', headers: {} };
+  if (init.method !== 'GET' && init.method !== 'HEAD') {
+  }
   if (opts.json) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.json); }
   const res = await fetch(path, init);
   let data = null;
@@ -163,8 +165,11 @@ function uploadMedia(entryId, file, caption, anchor, ui) {
     fd.append('caption', caption || '');
     if (anchor) { fd.append('start', anchor.start); fd.append('end', anchor.end); }
     fd.append('file', file);
+    const password = window.prompt('Owner password dalein:');
+    if (password === null) return reject(new Error('Upload cancel kar diya gaya.'));
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/entries/${entryId}/media`);
+    xhr.setRequestHeader('X-Owner-Password', password);
     xhr.upload.onprogress = e => { if (e.lengthComputable) ui.progress(e.loaded / e.total); };
     xhr.onerror = () => reject(new Error('Upload fail hua. Internet check karein.'));
     xhr.onload = () => {
