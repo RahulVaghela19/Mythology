@@ -37,7 +37,10 @@ async function api(path, opts = {}) {
 // ---------- static (GitHub Pages) data layer ----------
 let _idx = null, _search = null;
 async function getJson(url) {
-  const r = await fetch(url);
+  // Har published data version ka alag URL rakho, taaki purana browser cache na dikhe.
+  const version = (_idx && _idx.generated) || Date.now();
+  const separator = url.includes('?') ? '&' : '?';
+  const r = await fetch(url + separator + 'v=' + encodeURIComponent(version), { cache: 'no-store' });
   if (!r.ok) throw new Error('Ye page nahi mila.');
   return r.json();
 }
@@ -531,6 +534,36 @@ $('#search-form').addEventListener('submit', e => {
   if (q.length >= 2) location.hash = '#/search/' + encodeURIComponent(q);
 });
 
+// ---------- automatic static-site updates ----------
+// GitHub Pages par naya export publish hone ke baad visitors ko manual refresh nahi karna padega.
+function startStaticUpdateWatcher() {
+  if (!STATIC) return;
+  let checking = false;
+
+  async function checkForUpdate() {
+    if (checking || document.visibilityState === 'hidden') return;
+    checking = true;
+    try {
+      // Timestamp query + no-store browser/CDN ke purane index ko reuse hone se rokta hai.
+      const response = await fetch('data/index.json?update_check=' + Date.now(), { cache: 'no-store' });
+      if (!response.ok) return;
+      const latest = await response.json();
+      if (_idx && latest.generated && _idx.generated && latest.generated !== _idx.generated) {
+        window.location.reload();
+      }
+    } catch (_) {
+      // Temporary network failure: next check par dobara try hoga.
+    } finally {
+      checking = false;
+    }
+  }
+
+  window.setInterval(checkForUpdate, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
+}
+
 // ---------- boot ----------
 (async function init() {
   if (location.protocol === 'file:') return; // server ke bina nahi chalta (message index.html me hai)
@@ -543,4 +576,5 @@ $('#search-form').addEventListener('submit', e => {
   $('#side-nav').append(...state.sections.map(s =>
     h('a', { href: '#/section/' + s.key, 'data-key': s.key }, h('span', { text: s.hi + ' · ' + s.name }), h('small', { text: s.count }))));
   route();
+  startStaticUpdateWatcher();
 })();
