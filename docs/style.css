@@ -175,3 +175,35 @@ h2 { font-family: var(--serif); font-size: 1.25rem; margin: 28px 0 10px; }
   .card .hi { color: #e9b98a; }
   .btn.primary { background: #d69a62; border-color: #d69a62; color: #24150d; }
 }
+
+/* Mobile layout correction: keep every section inside the viewport. */
+@media (max-width: 720px) {
+  html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
+  .top { width: 100%; min-width: 0; gap: 10px; }
+  .brand { min-width: 0; max-width: 100%; }
+  .brand-name { white-space: normal; }
+  .search { width: 100%; min-width: 0; }
+  .search input { width: 1%; min-width: 0; }
+
+  /* This later rule overrides the desktop 220px sidebar declaration. */
+  .shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%; max-width: 100%; min-width: 0;
+    margin: 0; padding: 14px 12px 30px; gap: 12px;
+  }
+  .side-nav { width: 100%; max-width: 100%; min-width: 0; }
+  main, #app { width: 100%; max-width: 100%; min-width: 0; }
+  .hero, .panel, .article, .margin, .card { min-width: 0; max-width: 100%; }
+  .hero { padding: 20px 16px 22px; overflow-wrap: anywhere; }
+  .hero h1 { max-width: 100%; overflow-wrap: anywhere; }
+  .grid { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .reader { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .article, .panel { padding: 18px 16px; }
+  .body, .tip, .lede, .meta, .card p, .list .t, .list .s {
+    max-width: 100%; min-width: 0; overflow-wrap: anywhere; word-break: normal;
+  }
+  .margin { width: 100%; position: static; max-height: none; overflow: visible; }
+  .mcard, .mquote, .mcap { min-width: 0; overflow-wrap: anywhere; }
+  img, video, iframe { max-width: 100%; height: auto; }
+}
