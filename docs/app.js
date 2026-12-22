@@ -431,7 +431,13 @@ function buildBody(el, body, anchored) {
     const ids = anchored.filter(m => m._s <= a && m._e >= b).map(m => m.id);
     const span = h('span', { text: body.slice(a, b) });
     span.dataset.off = a;
-    if (ids.length) { span.className = 'hl'; span.dataset.ids = ids.join(' '); }
+    if (ids.length) {
+      // Give each separately attached text selection its own stable highlight color.
+      const palette = ['hl-red', 'hl-blue', 'hl-yellow'];
+      const colorIndex = Math.abs(Number(ids[0]) || 0) % palette.length;
+      span.className = 'hl ' + palette[colorIndex];
+      span.dataset.ids = ids.join(' ');
+    }
     el.append(span);
   }
 }

@@ -93,8 +93,20 @@ h2 { font-family: var(--serif); font-size: 1.25rem; margin: 28px 0 10px; }
 .meta { color: var(--muted); font-size: .88rem; }
 .tip { margin: 14px 0 0; padding: 9px 12px; border-left: 3px solid var(--mark-line); background: var(--mark); font-size: .9rem; border-radius: 0 6px 6px 0; }
 .body { font-family: var(--serif); font-size: 1.14rem; line-height: 1.95; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; margin-top: 18px; }
-.hl { background: var(--mark); border-bottom: 2px solid var(--mark-line); cursor: pointer; transition: background .15s; }
-.hl.on { background: var(--mark-on); }
+.hl { cursor: pointer; transition: background .15s, box-shadow .15s; border-radius: 2px; padding: 0 1px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Distinct readable highlight colors for independently selected passages. */
+.hl-red { color: #741b1b; background: #ffdada; border-bottom: 2px solid #c62828; }
+.hl-blue { color: #123b70; background: #d9eaff; border-bottom: 2px solid #2463b5; }
+.hl-yellow { color: #493600; background: #fff0a8; border-bottom: 2px solid #bd8b00; }
+.hl-red.on { background: #ffbcbc; box-shadow: 0 0 0 1px #c62828; }
+.hl-blue.on { background: #b9d8ff; box-shadow: 0 0 0 1px #2463b5; }
+.hl-yellow.on { background: #ffe27a; box-shadow: 0 0 0 1px #bd8b00; }
+@media (prefers-color-scheme: dark) {
+  .hl-red { color: #ffe7e7; background: #702626; border-color: #ff7777; }
+  .hl-blue { color: #e4efff; background: #203f68; border-color: #75adff; }
+  .hl-yellow { color: #fff3c4; background: #665018; border-color: #e8c65b; }
+  .hl-red.on { background: #913737; } .hl-blue.on { background: #2b568c; } .hl-yellow.on { background: #80651d; }
+}
 .pager { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--rule); }
 .pager a { max-width: 48%; }
 
