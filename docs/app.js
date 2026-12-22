@@ -521,7 +521,7 @@ function mediaForm(anchor) {
         if (d.kind === 'video' && !d.file.type.startsWith('video/')) throw new Error('Video file chuniye.');
         await uploadMedia(reader.entry.id, d.file, d.caption || d.title, anchor, ui);
       } else {
-        await api('/api/entries/' + reader.entry.id + '/attachments', { method: 'POST', json: { kind: d.kind, url: d.url, title: d.title, description: d.description, content: d.content } });
+        await api('/api/entries/' + reader.entry.id + '/attachments', { method: 'POST', json: { kind: d.kind, url: d.url, title: d.title, description: d.description, content: d.content, start: anchor?.start, end: anchor?.end } });
       }
       ui.close(); route();
     }
