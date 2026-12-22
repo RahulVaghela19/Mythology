@@ -469,31 +469,54 @@ function mediaCard(m) {
     ? h('blockquote', { class: 'mquote', title: t('Text par jaayein'), text: m.anchor_text.length > 140 ? m.anchor_text.slice(0, 140) + '…' : m.anchor_text,
         onclick: () => { if (m._s != null) { setActive([m.id]); const t = reader.bodyEl.querySelector(`.hl[data-ids~="${m.id}"]`); if (t) t.scrollIntoView({ block: 'center' }); } } })
     : null;
-  const viewer = m.kind === 'image'
-    ? h('a', { href: url, target: '_blank', rel: 'noopener' }, h('img', { src: url, alt: m.caption || 'Image', loading: 'lazy' }))
-    : h('video', { src: url, controls: true, preload: 'metadata' });
+  let viewer;
+  if (m.kind === 'image') viewer = h('a', { href: url, target: '_blank', rel: 'noopener' }, h('img', { src: url, alt: m.caption || 'Image', loading: 'lazy' }));
+  else if (m.kind === 'video') viewer = h('video', { src: url, controls: true, preload: 'metadata' });
+  else if (m.kind === 'youtube') {
+    const id = youtubeId(m.link_url);
+    const preview = id ? h('img', { class: 'link-preview', src: `https://img.youtube.com/vi/${id}/hqdefault.jpg`, alt: m.link_title || 'YouTube video preview', loading: 'lazy' }) : null;
+    viewer = h('a', { class: 'external-preview', href: m.link_url, target: '_blank', rel: 'noopener noreferrer' }, preview,
+      h('strong', { text: m.link_title || 'YouTube Video' }), h('span', { class: 'preview-cta', text: 'YouTube par video dekhein ↗' }));
+  } else if (m.kind === 'link') viewer = h('a', { class: 'external-link-card', href: m.link_url, target: '_blank', rel: 'noopener noreferrer' },
+    h('strong', { text: m.link_title || m.link_url }), h('span', { text: m.link_url }), m.link_description ? h('p', { text: m.link_description }) : null);
+  else if (m.kind === 'text') viewer = h('div', { class: 'attached-text' }, h('strong', { text: m.link_title || 'Extra note' }), h('p', { text: m.content_text || '' }));
   return h('div', { class: 'mcard' }, quote, viewer,
     m.caption ? h('p', { class: 'mcap', text: m.caption }) : null,
     h('div', { class: 'mact' },
-      h('a', { href: STATIC ? m.url : `/api/media/${m.id}/download`, download: STATIC ? (m.original_name || true) : null, text: t('Download') }),
+      ['image','video'].includes(m.kind) ? h('a', { href: STATIC ? m.url : `/api/media/${m.id}/download`, download: STATIC ? (m.original_name || true) : null, text: t('Download') }) : null,
       state.owner ? h('button', { text: t('Delete'), onclick: async () => {
-        if (!confirm('Ye ' + (m.kind === 'image' ? 'image' : 'video') + ' delete karein?')) return;
+        if (!confirm('Ye attachment delete karein?')) return;
         await api('/api/media/' + m.id, { method: 'DELETE' }); route();
       } }) : null));
 }
 
+function youtubeId(value) {
+  try { const u = new URL(value); if (u.hostname.includes('youtu.be')) return u.pathname.slice(1).split('/')[0];
+    if (u.hostname.includes('youtube.com')) return u.searchParams.get('v') || (u.pathname.match(/\/(?:embed|shorts)\/([^/?]+)/) || [])[1] || ''; } catch (_) {} return '';
+}
+
 function mediaForm(anchor) {
   openForm({
-    title: anchor ? t('Is text ke liye Image/Video jodein') : t('Poore page ke liye Image/Video jodein'),
-    submitLabel: t('Upload karein'),
-    quote: anchor ? anchor.text : null,
+    title: anchor ? t('Is text ke liye attachment jodein') : t('Text, Image, Video ya Link jodein'),
+    submitLabel: t('Attach karein'), quote: anchor ? anchor.text : null,
     fields: [
-      { name: 'file', label: t('Image ya video'), type: 'file', accept: 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/ogg',
-        hint: `JPG, PNG, GIF, WEBP (${state.limits.maxImageMb} MB tak) ya MP4, WEBM, OGG (${state.limits.maxVideoMb} MB tak). File bilkul original rahegi.` },
-      { name: 'caption', label: t('Vivaran (optional)'), maxlength: 500 }
+      { name: 'kind', label: 'Attachment type', type: 'select', options: [['image','Image file'],['video','Video file'],['youtube','YouTube video link'],['link','Website / Article link'],['text','Extra text / Note']] },
+      { name: 'file', label: 'Image / Video file (sirf file type ke liye)', type: 'file', accept: 'image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/ogg', hint: `JPG, PNG, GIF, WEBP (${state.limits.maxImageMb} MB) ya MP4, WEBM, OGG (${state.limits.maxVideoMb} MB).` },
+      { name: 'url', label: 'YouTube / Website URL', hint: 'YouTube video ka link ya kisi article/page ka URL paste karein.' },
+      { name: 'title', label: 'Video / Link / Text ka title', maxlength: 200 },
+      { name: 'description', label: 'Short description (optional)', type: 'textarea', rows: 3, maxlength: 2000 },
+      { name: 'content', label: 'Extra text / Note (Text type ke liye)', type: 'textarea', rows: 5, maxlength: 12000 },
+      { name: 'caption', label: 'Image / Video caption (optional)', maxlength: 500 }
     ],
     onSubmit: async (d, ui) => {
-      await uploadMedia(reader.entry.id, d.file, d.caption, anchor, ui);
+      if (d.kind === 'image' || d.kind === 'video') {
+        if (!d.file) throw new Error('Image ya video file chuniye.');
+        if (d.kind === 'image' && !d.file.type.startsWith('image/')) throw new Error('Image file chuniye.');
+        if (d.kind === 'video' && !d.file.type.startsWith('video/')) throw new Error('Video file chuniye.');
+        await uploadMedia(reader.entry.id, d.file, d.caption || d.title, anchor, ui);
+      } else {
+        await api('/api/entries/' + reader.entry.id + '/attachments', { method: 'POST', json: { kind: d.kind, url: d.url, title: d.title, description: d.description, content: d.content } });
+      }
       ui.close(); route();
     }
   });
