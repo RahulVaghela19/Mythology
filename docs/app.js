@@ -2,7 +2,10 @@
 /* Indian Mythology - frontend (no framework). All user text is inserted with textContent (XSS safe). */
 
 const STATIC = !!window.STATIC_MODE; // GitHub Pages version: no server, data comes from data/*.json
-const state = { owner: false, sections: [], limits: { maxImageMb: 10, maxVideoMb: 90 } };
+const state = { owner: false, sections: [], lang: localStorage.getItem('im-lang') || 'hi', limits: { maxImageMb: 10, maxVideoMb: 90 } };
+const tr = (obj, field) => { const v = obj && (state.lang === 'en' ? obj[field + '_en'] : state.lang === 'gu' ? obj[field + '_gu'] : obj[field]); return (v && String(v).trim()) || (obj && obj[field]) || ''; };
+const langLabel = () => state.lang === 'en' ? 'English' : state.lang === 'gu' ? 'ગુજરાતી' : 'हिन्दी';
+const itemCount = w => Number(w.folder_count || 0) + Number(w.entry_count || 0);
 const NOUN = { granth: 'Granth', puran: 'Puran', ved: 'Ved', articles: 'Category' };
 
 // ---------- helpers ----------
@@ -37,14 +40,33 @@ async function api(path, opts = {}) {
 // ---------- static (GitHub Pages) data layer ----------
 let _idx = null, _search = null;
 async function getJson(url) {
-  // Har published data version ka alag URL rakho, taaki purana browser cache na dikhe.
-  const version = (_idx && _idx.generated) || Date.now();
-  const separator = url.includes('?') ? '&' : '?';
-  const r = await fetch(url + separator + 'v=' + encodeURIComponent(version), { cache: 'no-store' });
+  const r = await fetch(url, { cache: 'no-store' });
   if (!r.ok) throw new Error('Ye page nahi mila.');
   return r.json();
 }
 async function loadIndex() { return _idx || (_idx = await getJson('data/index.json')); }
+
+// GitHub Pages data freshness: quietly check the exported index every minute.
+let _lastGenerated = null;
+async function checkStaticUpdates() {
+  if (!STATIC) return;
+  try {
+    const r = await fetch('data/index.json?check=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const latest = await r.json();
+    if (_lastGenerated && latest.generated && latest.generated !== _lastGenerated) {
+      const y = window.scrollY;
+      _idx = latest; _search = null; _lastGenerated = latest.generated;
+      await route(); window.scrollTo(0, y);
+    } else if (latest.generated) { _lastGenerated = latest.generated; }
+  } catch (_) { /* keep the currently loaded content if temporarily offline */ }
+}
+function startStaticAutoRefresh() {
+  if (!STATIC) return;
+  setInterval(checkStaticUpdates, 60000);
+  window.addEventListener('focus', checkStaticUpdates);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStaticUpdates(); });
+}
 
 async function staticApi(path) {
   const u = new URL(path, 'http://static.local');
@@ -54,11 +76,11 @@ async function staticApi(path) {
   if (p === '/api/me') return { owner: false };
   if (p === '/api/sections') return idx.sections;
   if (p === '/api/recent') return idx.recent;
-  if (p === '/api/works') return idx.works.filter(w => w.section === u.searchParams.get('section'));
+  if (p === '/api/works') { const parentId = u.searchParams.get('parent_id'); return idx.works.filter(w => w.section === u.searchParams.get('section') && (parentId ? String(w.parent_id) === parentId : w.parent_id == null)); }
   if ((m = p.match(/^\/api\/works\/(\d+)$/))) {
     const work = idx.works.find(w => String(w.id) === m[1]);
     if (!work) throw new Error('Ye granth/category nahi mili.');
-    return { work, entries: idx.entries.filter(e => e.work_id === work.id) };
+    return { work, entries: idx.entries.filter(e => e.work_id === work.id), folders: idx.works.filter(w => String(w.parent_id) === String(work.id)) };
   }
   if ((m = p.match(/^\/api\/entries\/(\d+)$/))) return getJson('data/entries/' + m[1] + '.json');
   if (p === '/api/search') return staticSearch(u.searchParams.get('q') || '');
@@ -70,16 +92,16 @@ async function staticSearch(q) {
   if (q.length < 2) return { works: [], entries: [] };
   const needle = q.toLowerCase();
   const idx = await loadIndex();
-  const works = idx.works.filter(w => (w.title + ' ' + w.summary).toLowerCase().includes(needle)).slice(0, 20)
+  const works = idx.works.filter(w => [w.title,w.summary,w.title_en,w.summary_en,w.title_gu,w.summary_gu].join(' ').toLowerCase().includes(needle)).slice(0, 20)
     .map(w => ({ id: w.id, section: w.section, title: w.title, summary: w.summary }));
   if (!_search) _search = await getJson('data/search.json');
   const entries = [];
   for (const e of _search) {
-    const body = e.body.toLowerCase();
-    const i = body.indexOf(needle);
-    if (i < 0 && !e.title.toLowerCase().includes(needle)) continue;
-    entries.push({ id: e.id, title: e.title, work_title: e.work_title, section: e.section,
-      snippet: i >= 0 ? e.body.slice(Math.max(0, i - 40), i + 100) : '' });
+    const searchable = [e.title,e.body,e.title_en,e.body_en,e.title_gu,e.body_gu].join(' ').toLowerCase();
+    const i = searchable.indexOf(needle);
+    if (i < 0) continue;
+    entries.push({ id: e.id, title: e.title, title_en: e.title_en, title_gu: e.title_gu, work_title: e.work_title, section: e.section,
+      snippet: i >= 0 ? searchable.slice(Math.max(0, i - 40), i + 100) : '' });
     if (entries.length >= 40) break;
   }
   return { works, entries };
@@ -168,11 +190,8 @@ function uploadMedia(entryId, file, caption, anchor, ui) {
     fd.append('caption', caption || '');
     if (anchor) { fd.append('start', anchor.start); fd.append('end', anchor.end); }
     fd.append('file', file);
-    const password = window.prompt('Owner password dalein:');
-    if (password === null) return reject(new Error('Upload cancel kar diya gaya.'));
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/entries/${entryId}/media`);
-    xhr.setRequestHeader('X-Owner-Password', password);
     xhr.upload.onprogress = e => { if (e.lengthComputable) ui.progress(e.loaded / e.total); };
     xhr.onerror = () => reject(new Error('Upload fail hua. Internet check karein.'));
     xhr.onload = () => {
@@ -229,7 +248,7 @@ async function viewHome() {
     recent.length
       ? h('div', { class: 'panel' }, h('ul', { class: 'list' }, recent.map(r =>
           h('li', {}, h('a', { class: 'row', href: '#/entry/' + r.id },
-            h('span', {}, h('span', { class: 't', text: r.title }), h('span', { class: 's', text: r.work_title })),
+            h('span', {}, h('span', { class: 't', text: tr(r, 'title') }), h('span', { class: 's', text: r.work_title })),
             h('span', { class: 'm', text: dateOnly(r.updated_at) }))))))
       : h('div', { class: 'empty', text: (state.owner ? 'Abhi koi page nahi hai. Kisi section me jaakar pehla page jodein.' : 'Abhi koi page nahi hai. Jaldi hi content jud jayega.') }));
 }
@@ -250,50 +269,58 @@ async function viewSection(key) {
     works.length
       ? h('ul', { class: 'list' }, works.map(w =>
           h('li', {}, h('a', { class: 'row', href: '#/work/' + w.id },
-            h('span', {}, h('span', { class: 't', text: w.title }), w.summary ? h('span', { class: 's', text: w.summary.slice(0, 160) }) : null),
-            h('span', { class: 'm', text: w.entry_count + ' ' + sec.child.toLowerCase() })))))
+            h('span', {}, h('span', { class: 't', text: tr(w, 'title') }), tr(w, 'summary') ? h('span', { class: 's', text: tr(w, 'summary').slice(0, 160) }) : null),
+            h('span', { class: 'm', text: itemCount(w) + ' items' })))))
       : h('div', { class: 'empty', text: (state.owner ? 'Is section me abhi kuch nahi hai. Upar se pehla ' + noun + ' jodein.' : 'Is section me abhi kuch nahi hai. Jaldi hi content jud jayega.') })));
 }
 
-function workForm(sectionKey, work) {
+function workForm(sectionKey, work, parentId = null) {
   const editing = !!work;
   openForm({
-    title: editing ? 'Badlav karein' : 'Naya ' + NOUN[sectionKey] + ' jodein',
+    title: editing ? 'Badlav karein' : (parentId ? 'Naya Subfolder jodein' : 'Naya ' + NOUN[sectionKey] + ' jodein'),
     submitLabel: editing ? 'Badlav save karein' : 'Jodein',
     fields: [
-      { name: 'title', label: 'Naam', value: work ? work.title : '', maxlength: 200 },
-      { name: 'summary', label: 'Chhota parichay', type: 'textarea', rows: 5, value: work ? work.summary : '' }
+      { name: 'title', label: 'Naam (Hindi)', value: work ? work.title : '', maxlength: 200 },
+      { name: 'title_en', label: 'Name (English)', value: work ? work.title_en : '', maxlength: 200 },
+      { name: 'title_gu', label: 'નામ (ગુજરાતી)', value: work ? work.title_gu : '', maxlength: 200 },
+      { name: 'summary', label: 'Vivaran (Hindi)', type: 'textarea', rows: 3, value: work ? work.summary : '' },
+      { name: 'summary_en', label: 'Description (English)', type: 'textarea', rows: 3, value: work ? work.summary_en : '' },
+      { name: 'summary_gu', label: 'વર્ણન (ગુજરાતી)', type: 'textarea', rows: 3, value: work ? work.summary_gu : '' }
     ],
     onSubmit: async (d, ui) => {
       if (editing) { await api('/api/works/' + work.id, { method: 'PUT', json: d }); ui.close(); route(); }
-      else { const r = await api('/api/works', { method: 'POST', json: { ...d, section: sectionKey } }); ui.close(); location.hash = '#/work/' + r.id; }
+      else { const r = await api('/api/works', { method: 'POST', json: { ...d, section: sectionKey, parent_id: parentId } }); ui.close(); location.hash = '#/work/' + r.id; }
     }
   });
 }
 
 async function viewWork(id) {
-  const { work, entries } = await api('/api/works/' + encodeURIComponent(id));
+  const { work, entries, folders = [] } = await api('/api/works/' + encodeURIComponent(id));
   const sec = sectionByKey(work.section);
-  setTitle(work.title);
+  setTitle(tr(work, 'title'));
   app.append(h('div', { class: 'panel' },
     crumbs([{ text: 'Home', href: '#/' }, { text: sec.name, href: '#/section/' + sec.key }, { text: work.title }]),
-    h('h1', { text: work.title }),
-    work.summary ? h('p', { class: 'lede', text: work.summary }) : null,
+    h('h1', { text: tr(work, 'title') }),
+    tr(work, 'summary') ? h('p', { class: 'lede', text: tr(work, 'summary') }) : null,
     !state.owner ? null : h('div', { class: 'actions' },
-      state.owner ? h('button', { class: 'btn primary', text: '+ Naya ' + sec.child + ' jodein', onclick: () => entryForm(work) }) : null,
+      state.owner ? h('button', { class: 'btn primary', text: '+ Naya Folder jodein', onclick: () => workForm(work.section, null, work.id) }) : null,
+      state.owner ? h('button', { class: 'btn', text: '+ Naya ' + sec.child + ' jodein', onclick: () => entryForm(work) }) : null,
       state.owner ? h('button', { class: 'btn', text: 'Badlav karein', onclick: () => workForm(work.section, work) }) : null,
       state.owner ? h('button', { class: 'btn danger', text: 'Delete karein', onclick: async () => {
         if (!confirm('Is poore "' + work.title + '" ko uske sabhi pages aur media ke saath delete karein?')) return;
         await api('/api/works/' + work.id, { method: 'DELETE' }); location.hash = '#/section/' + work.section;
       } }) : null),
     h('hr', { class: 'rule' }),
+    folders.length ? h('h2', { text: 'Folders' }) : null,
+    folders.length ? h('ul', { class: 'list' }, folders.map(f => h('li', {}, h('a', { class: 'row', href: '#/work/' + f.id }, h('span', { class: 't', text: tr(f, 'title') }), h('span', { class: 'm', text: itemCount(f) + ' items' }))))) : null,
+    entries.length ? h('h2', { text: 'Pages / Adhyay' }) : null,
     entries.length
       ? h('ul', { class: 'list' }, entries.map(e =>
           h('li', {}, h('a', { class: 'row', href: '#/entry/' + e.id },
             h('span', { class: 'n', text: e.position }),
-            h('span', { class: 't', text: e.title }),
+            h('span', { class: 't', text: tr(e, 'title') }),
             e.media_count ? h('span', { class: 'm', text: e.media_count + ' media' }) : null))))
-      : h('div', { class: 'empty', text: 'Abhi koi ' + sec.child.toLowerCase() + ' nahi hai.' + (state.owner ? ' Upar se pehla ' + sec.child.toLowerCase() + ' jodein.' : '') })));
+      : (!folders.length ? h('div', { class: 'empty', text: 'Abhi koi ' + sec.child.toLowerCase() + ' nahi hai.' + (state.owner ? ' Upar se pehla ' + sec.child.toLowerCase() + ' jodein.' : '') }) : null)));
 }
 
 function entryForm(work, entry) {
@@ -303,10 +330,13 @@ function entryForm(work, entry) {
     title: editing ? 'Page me badlav karein' : 'Naya ' + sec.child + ' jodein',
     submitLabel: editing ? 'Badlav save karein' : 'Jodein',
     fields: [
-      { name: 'title', label: 'Title', value: entry ? entry.title : '', maxlength: 200 },
+      { name: 'title', label: 'Title (Hindi)', value: entry ? entry.title : '', maxlength: 200 },
+      { name: 'title_en', label: 'Title (English)', value: entry ? entry.title_en : '', maxlength: 200 },
+      { name: 'title_gu', label: 'શીર્ષક (ગુજરાતી)', value: entry ? entry.title_gu : '', maxlength: 200 },
       { name: 'position', label: 'Kram sankhya (optional)', type: 'number', value: entry ? entry.position : '', hint: 'Khali chhodne par ye sabse aakhir me judega.' },
-      { name: 'body', label: 'Text', type: 'textarea', rows: 12, value: entry ? entry.body : '',
-        hint: editing ? 'Dhyan dein: jo text select karke media joda gaya hai use badalne par uska link toot sakta hai.' : 'Jaisa likhenge waisa hi dikhega, line breaks ke saath.' }
+      { name: 'body', label: 'Text (Hindi)', type: 'textarea', rows: 10, value: entry ? entry.body : '' },
+      { name: 'body_en', label: 'Text (English)', type: 'textarea', rows: 10, value: entry ? entry.body_en : '' },
+      { name: 'body_gu', label: 'લખાણ (ગુજરાતી)', type: 'textarea', rows: 10, value: entry ? entry.body_gu : '', hint: 'Teeno languages ka translation yahan manually add karein. Khali translation par Hindi content fallback hoga.' }
     ],
     onSubmit: async (d, ui) => {
       if (editing) { await api('/api/entries/' + entry.id, { method: 'PUT', json: d }); ui.close(); route(); }
@@ -322,12 +352,14 @@ async function viewEntry(id) {
   const data = await api('/api/entries/' + encodeURIComponent(id));
   const { entry, work, prev, next } = data;
   const sec = sectionByKey(work.section);
-  setTitle(entry.title);
+  setTitle(tr(entry, 'title'));
 
   // Resolve where each media anchor sits inside the (possibly edited) body
-  const body = entry.body;
+  const body = tr(entry, 'body');
   const anchored = [], general = [];
-  data.media.forEach(m => {
+  if (state.lang !== 'hi') {
+    general.push(...data.media);
+  } else data.media.forEach(m => {
     if (m.anchor_text) {
       let s = m.anchor_start, e = m.anchor_end;
       if (body.slice(s, e) !== m.anchor_text) {
@@ -360,7 +392,7 @@ async function viewEntry(id) {
       { text: work.title, href: '#/work/' + work.id }, { text: entry.title }]),
     h('div', { class: 'reader' },
       h('article', { class: 'article' },
-        h('h1', { text: entry.title }),
+        h('h1', { text: tr(entry, 'title') }),
         h('div', { class: 'meta', text: 'Aakhri badlav: ' + dateOnly(entry.updated_at) }),
         h('div', { class: 'actions' },
           downloadTextEl(entry),
@@ -403,6 +435,11 @@ function setActive(ids) {
     s.classList.toggle('on', !!reader.active && mine.some(x => reader.active.includes(x)));
   });
   renderPanel();
+  // On mobile, attached media is below the article. Scroll it into view
+  // after a visitor taps highlighted text so the related image/video is visible.
+  if (reader.active && window.matchMedia('(max-width: 760px)').matches) {
+    requestAnimationFrame(() => reader.panel.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
 }
 
 function renderPanel() {
@@ -478,7 +515,7 @@ let selTimer = null;
 document.addEventListener('selectionchange', () => {
   clearTimeout(selTimer);
   selTimer = setTimeout(() => {
-    if (!state.owner || !reader || !reader.bodyEl.isConnected) return hideSelBtn();
+    if (!state.owner || state.lang !== 'hi' || !reader || !reader.bodyEl.isConnected) return hideSelBtn();
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return hideSelBtn();
     const range = sel.getRangeAt(0);
@@ -488,7 +525,7 @@ document.addEventListener('selectionchange', () => {
     let s = offsetOf(c, range.startContainer, range.startOffset);
     let e = offsetOf(c, range.endContainer, range.endOffset);
     if (s == null || e == null) return hideSelBtn();
-    const text = reader.entry.body;
+    const text = tr(reader.entry, 'body');
     while (s < e && /\s/.test(text[s])) s++;
     while (e > s && /\s/.test(text[e - 1])) e--;
     if (e - s < 1) return hideSelBtn();
@@ -520,11 +557,11 @@ async function viewSearch(q) {
     r.works.length ? h('h2', { text: 'Granth / Category' }) : null,
     r.works.length ? h('ul', { class: 'list' }, r.works.map(w =>
       h('li', {}, h('a', { class: 'row', href: '#/work/' + w.id },
-        h('span', {}, h('span', { class: 't', text: w.title }), h('span', { class: 's', text: (sectionByKey(w.section) || {}).name || '' })))))) : null,
+        h('span', {}, h('span', { class: 't', text: tr(w, 'title') }), h('span', { class: 's', text: (sectionByKey(w.section) || {}).name || '' })))))) : null,
     r.entries.length ? h('h2', { text: 'Pages' }) : null,
     r.entries.length ? h('ul', { class: 'list' }, r.entries.map(e =>
       h('li', {}, h('a', { class: 'row', href: '#/entry/' + e.id },
-        h('span', {}, h('span', { class: 't', text: e.title }), h('span', { class: 's', text: e.work_title }),
+        h('span', {}, h('span', { class: 't', text: tr(e, 'title') }), h('span', { class: 's', text: e.work_title }),
           e.snippet ? h('span', { class: 'snip', text: '…' + e.snippet.replace(/\s+/g, ' ') + '…' }) : null))))) : null,
     !r.works.length && !r.entries.length ? h('div', { class: 'empty', text: 'Kuch nahi mila. Doosra shabd try karein.' }) : null));
 }
@@ -533,36 +570,6 @@ $('#search-form').addEventListener('submit', e => {
   const q = $('#search-input').value.trim();
   if (q.length >= 2) location.hash = '#/search/' + encodeURIComponent(q);
 });
-
-// ---------- automatic static-site updates ----------
-// GitHub Pages par naya export publish hone ke baad visitors ko manual refresh nahi karna padega.
-function startStaticUpdateWatcher() {
-  if (!STATIC) return;
-  let checking = false;
-
-  async function checkForUpdate() {
-    if (checking || document.visibilityState === 'hidden') return;
-    checking = true;
-    try {
-      // Timestamp query + no-store browser/CDN ke purane index ko reuse hone se rokta hai.
-      const response = await fetch('data/index.json?update_check=' + Date.now(), { cache: 'no-store' });
-      if (!response.ok) return;
-      const latest = await response.json();
-      if (_idx && latest.generated && _idx.generated && latest.generated !== _idx.generated) {
-        window.location.reload();
-      }
-    } catch (_) {
-      // Temporary network failure: next check par dobara try hoga.
-    } finally {
-      checking = false;
-    }
-  }
-
-  window.setInterval(checkForUpdate, 60000);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') checkForUpdate();
-  });
-}
 
 // ---------- boot ----------
 (async function init() {
@@ -573,8 +580,10 @@ function startStaticUpdateWatcher() {
     if (me.maxImageMb) state.limits = { maxImageMb: me.maxImageMb, maxVideoMb: me.maxVideoMb };
   } catch (_) { /* server down: show empty shell */ }
   $('#owner-badge').hidden = !state.owner;
+  const langSelect = $('#language-select');
+  if (langSelect) { langSelect.value = state.lang; document.documentElement.lang = state.lang; langSelect.addEventListener('change', () => { state.lang = langSelect.value; document.documentElement.lang = state.lang; localStorage.setItem('im-lang', state.lang); route(); }); }
   $('#side-nav').append(...state.sections.map(s =>
     h('a', { href: '#/section/' + s.key, 'data-key': s.key }, h('span', { text: s.hi + ' · ' + s.name }), h('small', { text: s.count }))));
   route();
-  startStaticUpdateWatcher();
+  if (STATIC) { try { const idx = await loadIndex(); _lastGenerated = idx.generated || null; } catch (_) {} startStaticAutoRefresh(); }
 })();

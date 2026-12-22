@@ -18,6 +18,9 @@
       <input id="search-input" type="search" placeholder="Granth, adhyay ya shabd khojein" aria-label="Khojein" minlength="2">
       <button type="submit">Khojein</button>
     </form>
+    <label class="language-picker" for="language-select">Language
+      <select id="language-select" aria-label="Choose language"><option value="hi">हिन्दी</option><option value="en">English</option><option value="gu">ગુજરાતી</option></select>
+    </label>
     <span id="owner-badge" class="owner-badge" hidden>Owner mode</span>
   </header>
 
@@ -26,7 +29,17 @@
     <main id="app" tabindex="-1"></main>
   </div>
 
-  <footer class="foot">Indian Mythology &middot; Khula aur open source gyan-kosh</footer>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div><h2>Indian Mythology</h2><p>भारतीय पौराणिक ज्ञान का संग्रह</p><p><strong>Owner:</strong> Rahul Vaghela</p></div>
+      <div><h3>Our YouTube Channels</h3>
+        <p><strong>Shiv-Shakti-4</strong><br><a href="https://www.youtube.com/@Shiv-Shakti4" target="_blank" rel="noopener">www.youtube.com/@Shiv-Shakti4</a></p>
+        <p><strong>Mythology-Hub-4</strong><br><a href="https://www.youtube.com/@Mythologyhub-4" target="_blank" rel="noopener">www.youtube.com/@Mythologyhub-4</a></p>
+      </div>
+    </div>
+    <div class="footer-bottom">© <span id="footer-year"></span> Indian Mythology · All rights reserved.</div>
+  </footer>
+  <script>document.getElementById('footer-year').textContent = new Date().getFullYear();</script>
 
   <div id="modal-root"></div>
   <button id="sel-btn" class="sel-btn" hidden>Is text ke liye Image/Video jodein</button>
